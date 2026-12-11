@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Тайный Санта</title>
+<style>
+*{box-sizing:border-box;font-family:system-ui,sans-serif}body{margin:0;padding:20px;min-height:100vh;background:#132a1e;display:flex;justify-content:center;align-items:flex-start}
+.card{background:#fff;color:#1f2937;width:100%;max-width:430px;border-radius:20px;padding:22px;box-shadow:0 15px 35px rgba(0,0,0,.4)}
+h1{margin:0 0 4px;font-size:24px;text-align:center;color:#b91c1c}.sub{text-align:center;color:#6b7280;font-size:13px;margin-bottom:18px}
+.tabs{display:flex;gap:5px;background:#f3f4f6;padding:4px;border-radius:12px;margin-bottom:18px}
+.tab{flex:1;padding:9px 4px;border:0;background:0;border-radius:8px;font-weight:600;font-size:13px;color:#4b5563;cursor:pointer}.tab.active{background:#fff;color:#b91c1c;box-shadow:0 2px 5px rgba(0,0,0,.08)}
+.sec{display:none}.sec.active{display:block}label{display:block;font-size:13px;font-weight:600;margin-bottom:5px}
+input,textarea{width:100%;padding:11px;border:1.5px solid #d1d5db;border-radius:10px;font-size:15px;margin-bottom:12px}
+button.btn{width:100%;padding:13px;background:#b91c1c;color:#fff;border:0;border-radius:12px;font-size:15px;font-weight:700;cursor:pointer}
+button.sec-btn{width:100%;padding:10px;background:#e5e7eb;color:#374151;border:0;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;margin-top:8px}
+.msg{padding:12px;border-radius:10px;font-size:14px;margin-top:12px;display:none;line-height:1.4}.msg.ok{display:block;background:#dcfce7;color:#166534;border:1px solid #86efac}.msg.err{display:block;background:#fee2e2;color:#991b1b;border:1px solid #fca5a5}
+.pin{display:inline-block;background:#1f2937;color:#fde047;font-size:22px;font-weight:800;letter-spacing:3px;padding:6px 14px;border-radius:8px;margin-top:6px}
+</style></head><body><div class="card">
+<h1>🎅 Тайный Санта</h1><div class="sub">Закрытая игра только для своих</div>
+<div class="tabs"><button type="button" class="tab active" onclick="tab('reg',this)">1. Запись</button><button type="button" class="tab" onclick="tab('res',this)">2. Кому дарю</button><button type="button" class="tab" onclick="tab('adm',this)">3. Организатор</button></div>
+<div id="reg" class="sec active"><div id="reg-done" class="msg err" style="display:none">⛔ С этого устройства уже зарегистрирован участник.</div>
+<div id="reg-form"><label>Имя и Фамилия</label><input id="name" placeholder="Иван Иванов"><label>Пожелания к подарку</label><textarea id="wish" rows="3" placeholder="Что хотите получить?"></textarea>
+<button type="button" class="btn" id="btn-add" onclick="add()">Записаться и получить код</button><div id="m-reg" class="msg"></div></div></div>
+<div id="res" class="sec"><div id="res-wait" class="msg ok" style="display:block">Организатор ещё не запустил жеребьёвку.</div>
+<div id="res-on" style="display:none"><label>Введите ваш секретный 6-значный код</label><input id="pin-in" maxlength="6" placeholder="K7M9P2" style="text-transform:uppercase">
+<button type="button" class="btn" onclick="check()">🎁 Узнать подопечного</button><div id="m-res" class="msg"></div></div></div>
+<div id="adm" class="sec"><div id="adm-lock"><label>Введите пароль организатора</label><input type="password" id="pass" maxlength="4" inputmode="numeric" placeholder="****">
+<button type="button" class="btn" onclick="unlockAdm()">🔓 Войти в панель организатора</button><div id="m-lock" class="msg"></div></div>
+<div id="adm-panel" style="display:none"><div style="font-weight:700;margin-bottom:8px" id="cnt">Участников: 0</div><ul id="list" style="padding-left:18px;margin:0 0 14px;font-size:14px"></ul>
+<button type="button" class="btn" onclick="draw()">🎲 Провести жеребьёвку</button><button type="button" class="sec-btn" onclick="share()">🔗 Скопировать ссылку для друзей</button>
+<button type="button" class="sec-btn" onclick="clr()" style="color:#b91c1c">🗑 Сбросить всё</button><div id="m-adm" class="msg"></div></div></div></div>
+<script>
+const PASS="0109",DB_URL="https://"+"santa-88e83-default-rtdb"+".europe-west1.firebasedatabase.app";
+let st={u:{},p:{},d:!1},fails=+localStorage.getItem("sf")||0,admOk=!1,justReg=!1;
+const BAD_RX=/(ху[йяюеёи]|пизд|бля[дт]?|еба[лтн]|ёба|еб[уи]|пид[оа]?р|гандон|гондон|муда[кч]|шлюх|сук[аи]|залуп|дроч)/i;
+const hasSwear=t=>BAD_RX.test(t.toLowerCase().replace(/[@a]/g,"а").replace(/[0o]/g,"о").replace(/[3e]/g,"е").replace(/[^а-яё]/g,""))||BAD_RX.test(t);
+function genPin(){const L="ABCDEFGHJKLMNPQRSTUVWXYZ",D="23456789",r=new Uint32Array(12);crypto.getRandomValues(r);let a=[L[r[0]%24],L[r[1]%24],L[r[2]%24],D[r[3]%8],D[r[4]%8],D[r[5]%8]];for(let i=5;i>0;i--){let j=r[i+6]%(i+1);[a[i],a[j]]=[a[j],a[i]];}return a.join("");}
+async function save(){let r=await fetch(DB_URL+"/santa.json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(st)});if(!r.ok)throw new Error("HTTP "+r.status);}
+async function load(){try{let r=await fetch(DB_URL+"/santa.json?t="+Date.now());if(r.ok){let d=await r.json();if(d)st={u:d.u||{},p:d.p||{},d:!!d.d};else{st={u:{},p:{},d:!1};localStorage.removeItem("my_santa");}}}catch(e){}ui();}
+async function tab(id,b){document.querySelectorAll(".tab,.sec").forEach(e=>e.classList.remove("active"));b.classList.add("active");document.getElementById(id).classList.add("active");document.getElementById("m-res").className="msg";justReg=!1;await load();}
+function msg(id,t,ok){let e=document.getElementById(id);e.innerHTML=t;e.className="msg "+(ok?"ok":"err");}
+function unlockAdm(){if(document.getElementById("pass").value!==PASS)return msg("m-lock","❌ Неверный пароль!",0);admOk=!0;document.getElementById("adm-lock").style.display="none";document.getElementById("adm-panel").style.display="block";load();}
+const norm=s=>s.toLowerCase().replace(/ё/g,"е").replace(/[^а-яa-z\s]/g,"").trim().split(/\s+/).filter(Boolean);
+async function add(){
+  if(localStorage.getItem("my_santa"))return ui();let b=document.getElementById("btn-add");b.disabled=!0;b.textContent="Сохранение...";
+  try{
+    await load();if(localStorage.getItem("my_santa"))return ui();
+    let raw=document.getElementById("name").value.trim(),w=document.getElementById("wish").value.trim()||"На усмотрение Санты",ws=norm(raw);
+    if(ws.length!==2)return msg("m-reg","Введите ровно два слова: Имя и Фамилию!",0);
+    if(ws[0]===ws[1])return msg("m-reg","Имя и фамилия не могут быть одинаковыми!",0);
+    if(hasSwear(raw)||hasSwear(w))return msg("m-reg","⚠️ Без нецензурных слов!",0);
+    for(let ex of Object.keys(st.u)){let ew=norm(ex);if(ew.includes(ws[0])&&ew.includes(ws[1]))return msg("m-reg","⚠️ Вы уже записаны!",0);if(ew.some(x=>ws.includes(x)&&x.length>3))return msg("m-reg","⚠️ Участник с такой фамилией уже есть!",0);}
+    let cn=raw.split(/\s+/).map(p=>p[0].toUpperCase()+p.slice(1).toLowerCase()).join(" "),p=genPin();while(Object.values(st.u).some(x=>x.p===p))p=genPin();
+    st.u[cn]={w,p};st.d=!1;await save();localStorage.setItem("my_santa",cn);justReg=!0;document.getElementById("name").value="";document.getElementById("wish").value="";
+    msg("m-reg",`✅ <b>${cn}</b>, вы в игре!<br>Сразу сохраните код (больше не покажется):<br><div class="pin">${p}</div>`,1);ui();
+  }catch(e){msg("m-reg","⚠️ Ошибка связи ("+e.message+").",0);}finally{b.disabled=!1;b.textContent="Записаться и получить код";}
+}
+async function draw(){if(!admOk)return;await load();let k=Object.keys(st.u);if(k.length<3)return msg("m-adm","Нужно минимум 3 участника!",0);for(let i=k.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[k[i],k[j]]=[k[j],k[i]];}st.p={};k.forEach((v,i)=>st.p[v]=k[(i+1)%k.length]);st.d=!0;await save();ui();msg("m-adm","🎉 Жеребьёвка проведена!",1);}
+async function check(){if(fails>=3)return msg("m-res","⛔ Попытки исчерпаны!",0);await load();let p=document.getElementById("pin-in").value.trim().toUpperCase(),f=Object.entries(st.u).find(([,v])=>v.p===p);if(!f){fails++;localStorage.setItem("sf",fails);return msg("m-res",fails<3?`❌ Неверный код! Осталось попыток: ${3-fails}`:"⛔ Доступ заблокирован!",0);}fails=0;localStorage.setItem("sf",0);let t=st.p[f[0]];msg("m-res",`Привет, <b>${f[0]}</b>!<br><br>🎄 Вы дарите подарок:<br><b style="font-size:19px">${t}</b><br><br>🎁 Пожелания: ${st.u[t].w}`,1);}
+function share(){if(!admOk)return;navigator.clipboard.writeText(location.href.split("#")[0]).then(()=>msg("m-adm","✅ Ссылка скопирована!",1));}
+async function clr(){if(!admOk)return;st={u:{},p:{},d:!1};fails=0;justReg=!1;localStorage.setItem("sf",0);localStorage.removeItem("my_santa");await save();ui();msg("m-adm","База очищена.",1);}
+function ui(){let k=Object.keys(st.u);document.getElementById("cnt").textContent="Участников: "+k.length;document.getElementById("list").innerHTML=k.map(n=>`<li>${n}</li>`).join("");document.getElementById("res-wait").style.display=st.d?"none":"block";document.getElementById("res-on").style.display=st.d?"block":"none";let mn=localStorage.getItem("my_santa"),rd=document.getElementById("reg-done"),rf=document.getElementById("reg-form");if(mn&&!justReg){if(st.u[mn]){rf.style.display="none";rd.style.display="block";return;}else localStorage.removeItem("my_santa");}rf.style.display="block";rd.style.display="none";}
+load();
+</script></body></html>
